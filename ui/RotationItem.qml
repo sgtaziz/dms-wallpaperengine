@@ -1,6 +1,7 @@
 import QtQuick
 import qs.Common
 import qs.Widgets
+import qs.DCommon.Widgets
 
 StyledRect {
     id: root
@@ -45,13 +46,13 @@ StyledRect {
             anchors.verticalCenter: parent.verticalCenter
         }
 
-        DankButton {
+        DButton {
             id: propertiesButton
             text: "Properties"
             onClicked: root.propertiesRequested(root.modelData)
         }
 
-        DankButton {
+        DButton {
             id: removeButton
             text: "Remove"
             onClicked: root.removeRequested(root.index)

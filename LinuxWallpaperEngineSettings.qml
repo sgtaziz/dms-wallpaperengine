@@ -6,6 +6,7 @@ import qs.Common
 import qs.Widgets
 import qs.Services
 import qs.Modules.Plugins
+import qs.DCommon.Widgets
 import "ui"
 import "js/Utils.js" as Utils
 
@@ -150,7 +151,7 @@ PluginSettings {
         color: Theme.outlineStrong
     }
 
-    DankTabBar {
+    DTabBar {
         id: tabBar
         width: parent.width
         height: 36
@@ -196,7 +197,7 @@ PluginSettings {
             height: visible ? implicitHeight : 0
         }
 
-        DankDropdown {
+        DDropdown {
             width: parent.width
             options: [root.allMonitorsLabel].concat(root.monitors)
             currentValue: root.selectedMonitor === root.allMonitorsValue ? root.allMonitorsLabel : (root.selectedMonitor || "No monitors")
@@ -224,7 +225,7 @@ PluginSettings {
                 anchors.verticalCenter: parent.verticalCenter
             }
 
-            DankDropdown {
+            DDropdown {
                 width: parent.width - groupLabel.width - Theme.spacingS - addSpanGroupButton.width - Theme.spacingS - removeSpanGroupButton.width - Theme.spacingS
                 options: {
                     var v = root.spanVersion
@@ -246,13 +247,13 @@ PluginSettings {
                 }
             }
 
-            DankButton {
+            DButton {
                 id: addSpanGroupButton
                 text: "Add New"
                 onClicked: root.addSpanGroup()
             }
 
-            DankButton {
+            DButton {
                 id: removeSpanGroupButton
                 text: "Remove"
                 enabled: root.selectedSpanGroupId !== ""
@@ -269,7 +270,7 @@ PluginSettings {
             Repeater {
                 model: root.monitors
 
-                delegate: DankButton {
+                delegate: DButton {
                     required property string modelData
                     property bool selected: root.isMonitorInSpanGroup(root.selectedSpanGroupId, modelData)
                     opacity: selected ? 1.0 : 0.4
@@ -340,7 +341,7 @@ PluginSettings {
             visible: root.currentTab === 0
             height: visible ? implicitHeight : 0
 
-            DankButton {
+            DButton {
                 text: "Browse Scenes"
                 width: (parent.width - Theme.spacingM * 2) / 3
                 onClicked: {
@@ -348,14 +349,14 @@ PluginSettings {
                 }
             }
 
-            DankButton {
+            DButton {
                 text: "Clear"
                 width: (parent.width - Theme.spacingM * 2) / 3
                 enabled: outputCard.currentScene() !== ""
                 onClicked: root.clearScene()
             }
 
-            DankButton {
+            DButton {
                 text: "Properties"
                 width: (parent.width - Theme.spacingM * 2) / 3
                 enabled: outputCard.currentScene() !== ""
@@ -393,14 +394,14 @@ PluginSettings {
             visible: outputCard.showSceneIdField
             height: visible ? implicitHeight : 0
 
-            DankTextField {
+            DTextField {
                 id: sceneIdField
                 width: parent.width - applyButton.width - Theme.spacingM
                 placeholderText: "e.g., 1234567890"
                 text: outputCard.currentScene() || ""
             }
 
-            DankButton {
+            DButton {
                 id: applyButton
                 text: "Apply"
                 enabled: sceneIdField.text.trim() !== ""
@@ -467,13 +468,13 @@ PluginSettings {
                 width: parent.width
                 spacing: Theme.spacingM
 
-                DankTextField {
+                DTextField {
                     id: rotationIdField
                     width: parent.width - rotationAddButton.width - rotationBrowseButton.width - Theme.spacingM * 2
                     placeholderText: "Scene ID to Add"
                 }
 
-                DankButton {
+                DButton {
                     id: rotationAddButton
                     text: "Add"
                     enabled: rotationIdField.text.trim() !== ""
@@ -488,7 +489,7 @@ PluginSettings {
                     }
                 }
 
-                DankButton {
+                DButton {
                     id: rotationBrowseButton
                     text: "Browse"
                     onClicked: {
@@ -517,7 +518,7 @@ PluginSettings {
                     width: 180
                     anchors.verticalCenter: parent.verticalCenter
                 }
-                DankToggle {
+                DToggle {
                     id: shuffleToggle
                     anchors.verticalCenter: parent.verticalCenter
 
@@ -570,7 +571,7 @@ PluginSettings {
                     anchors.verticalCenter: parent.verticalCenter
                 }
 
-                DankSlider {
+                DSlider {
                     id: intervalSlider
                     width: parent.width - 180 - Theme.spacingM - intervalValueText.width - Theme.spacingM
                     minimum: 0
@@ -643,7 +644,7 @@ PluginSettings {
                 width: 180
                 anchors.verticalCenter: parent.verticalCenter
             }
-            DankToggle {
+            DToggle {
                 id: pauseOnPowerSaverToggle
                 anchors.verticalCenter: parent.verticalCenter
 
@@ -680,7 +681,7 @@ PluginSettings {
                 width: 180
                 anchors.verticalCenter: parent.verticalCenter
             }
-            DankToggle {
+            DToggle {
                 id: pauseOnBatteryToggle
                 anchors.verticalCenter: parent.verticalCenter
 
@@ -733,7 +734,7 @@ PluginSettings {
                 anchors.verticalCenter: parent.verticalCenter
             }
 
-            DankToggle {
+            DToggle {
                 id: staticWallpaperToggle
                 anchors.verticalCenter: parent.verticalCenter
 
@@ -783,7 +784,7 @@ PluginSettings {
                 anchors.verticalCenter: parent.verticalCenter
             }
 
-            DankSlider {
+            DSlider {
                 id: screenshotDelaySlider
                 width: parent.width - 180 - Theme.spacingM - screenshotDelayValueText.width - Theme.spacingM
                 minimum: 5
@@ -856,7 +857,7 @@ PluginSettings {
                 anchors.verticalCenter: parent.verticalCenter
             }
 
-            DankTextField {
+            DTextField {
                 id: assetsDirField
                 width: parent.width - 180 - Theme.spacingM - assetsDirApplyButton.width - Theme.spacingM
                 placeholderText: "Auto (engine default)"
@@ -866,7 +867,7 @@ PluginSettings {
                 }
             }
 
-            DankButton {
+            DButton {
                 id: assetsDirApplyButton
                 text: "Apply"
                 enabled: {
@@ -900,7 +901,7 @@ PluginSettings {
                 anchors.verticalCenter: parent.verticalCenter
             }
 
-            DankTextField {
+            DTextField {
                 id: backgroundsDirField
                 width: parent.width - 180 - Theme.spacingM - backgroundsDirApplyButton.width - Theme.spacingM
                 placeholderText: "e.g. ~/backgrounds"
@@ -910,7 +911,7 @@ PluginSettings {
                 }
             }
 
-            DankButton {
+            DButton {
                 id: backgroundsDirApplyButton
                 text: "Apply"
                 enabled: {

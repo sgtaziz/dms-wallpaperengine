@@ -1,6 +1,7 @@
 import QtQuick
 import qs.Common
 import qs.Widgets
+import qs.DCommon.Widgets
 
 Column {
     id: root
@@ -36,7 +37,7 @@ Column {
                 anchors.verticalCenter: parent.verticalCenter
             }
 
-            DankDropdown {
+            DDropdown {
                 id: scalingDropdown
                 width: parent.width - 180 - Theme.spacingM
                 options: ["default", "stretch", "fit", "fill"]
@@ -88,7 +89,7 @@ Column {
                 anchors.verticalCenter: parent.verticalCenter
             }
 
-            DankSlider {
+            DSlider {
                 id: fpsSlider
                 width: parent.width - 180 - Theme.spacingM - fpsValueText.width - Theme.spacingM
                 minimum: 10
@@ -140,7 +141,7 @@ Column {
                 anchors.verticalCenter: parent.verticalCenter
             }
 
-            DankToggle {
+            DToggle {
                 id: silentToggle
                 anchors.verticalCenter: parent.verticalCenter
 
@@ -191,7 +192,7 @@ Column {
                 anchors.verticalCenter: parent.verticalCenter
             }
 
-            DankSlider {
+            DSlider {
                 id: volumeSlider
                 width: parent.width - 180 - Theme.spacingM - volumeValueText.width - Theme.spacingM
                 minimum: 0
@@ -278,7 +279,7 @@ Column {
                         width: 180
                         anchors.verticalCenter: parent.verticalCenter
                     }
-                    DankToggle {
+                    DToggle {
                         anchors.verticalCenter: parent.verticalCenter
                         checked: getOutputSetting(settingKey, defaultVal)
                         onToggled: (checked) => {
