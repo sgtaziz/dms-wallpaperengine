@@ -5,10 +5,11 @@ import Quickshell.Io
 import qs.Common
 import qs.Widgets
 import qs.Modals.Common
+import qs.DCommon.Widgets
 import "../js/PropertiesParser.js" as PropertiesParser
 import "../js/Utils.js" as Utils
 
-DankModal {
+DModal {
     id: root
 
     property string sceneId: ""
@@ -64,7 +65,7 @@ DankModal {
                 anchors.verticalCenter: parent.verticalCenter
                 spacing: Theme.spacingM
 
-                DankIcon {
+                DIcon {
                     name: "tune"
                     size: Theme.iconSize
                     anchors.verticalCenter: parent.verticalCenter
@@ -88,7 +89,7 @@ DankModal {
                 }
             }
 
-            DankButton {
+            DButton {
                 anchors.right: parent.right
                 anchors.rightMargin: Theme.spacingL
                 anchors.verticalCenter: parent.verticalCenter
@@ -226,18 +227,18 @@ DankModal {
                 anchors.verticalCenter: parent.verticalCenter
                 spacing: Theme.spacingM
 
-                DankButton {
+                DButton {
                     text: "Reset to Defaults"
                     enabled: properties.length > 0
                     onClicked: resetToDefaults()
                 }
 
-                DankButton {
+                DButton {
                     text: "Cancel"
                     onClicked: root.close()
                 }
 
-                DankButton {
+                DButton {
                     text: "Apply"
                     enabled: properties.length > 0
                     onClicked: {
@@ -268,7 +269,7 @@ DankModal {
                     width: 60
                 }
 
-                DankSlider {
+                DSlider {
                     width: parent.width - 60 - currentValueText.width - Theme.spacingM * 2
                     minimum: propertyData.min || 0
                     maximum: propertyData.max || 100
@@ -335,7 +336,7 @@ DankModal {
                                 anchors.verticalCenter: parent.verticalCenter
                             }
 
-                            DankSlider {
+                            DSlider {
                                 id: colorSlider
                                 width: 80
                                 minimum: 0
@@ -395,7 +396,7 @@ DankModal {
                 anchors.verticalCenter: parent.verticalCenter
             }
 
-            DankToggle {
+            DToggle {
                 checked: currentValues[propertyData.name] !== undefined ?
                         currentValues[propertyData.name] :
                         (propertyData.value !== undefined ? propertyData.value : false)
@@ -425,7 +426,7 @@ DankModal {
                     width: 60
                 }
 
-                DankDropdown {
+                DDropdown {
                     width: parent.width - 60 - Theme.spacingM
                     options: propertyData.options || []
                     currentValue: currentValues[propertyData.name] !== undefined ?

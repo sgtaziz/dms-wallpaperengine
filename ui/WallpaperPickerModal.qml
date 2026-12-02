@@ -3,6 +3,7 @@ import Quickshell.Io
 import qs.Common
 import qs.Modals.Common
 import qs.Widgets
+import qs.DCommon.Widgets
 import "../js/Utils.js" as Utils
 
 // Unified wallpaper picker. One implementation serves both hosts:
@@ -17,7 +18,7 @@ import "../js/Utils.js" as Utils
 // The picker always applies to a target owner: "*", a monitor name, or
 // "span:<groupId>". Named playlists used on a target are copied into the
 // target's rotation (monitor playlist or span group playlist).
-DankModal {
+DModal {
     id: root
 
     property string targetOwner: "*"
@@ -607,7 +608,7 @@ DankModal {
                 anchors.verticalCenter: parent.verticalCenter
                 spacing: Theme.spacingM
 
-                DankIcon {
+                DIcon {
                     name: "wallpaper"
                     size: Theme.iconSize
                     anchors.verticalCenter: parent.verticalCenter
@@ -636,7 +637,7 @@ DankModal {
                 }
             }
 
-            DankButton {
+            DButton {
                 anchors.right: parent.right
                 anchors.rightMargin: Theme.spacingL
                 anchors.verticalCenter: parent.verticalCenter
@@ -677,7 +678,7 @@ DankModal {
                     visible: root.showPlaylists
                 }
 
-                DankButton {
+                DButton {
                     width: parent.width
                     text: "+  New Playlist"
                     visible: root.showPlaylists
@@ -784,7 +785,7 @@ DankModal {
             anchors.bottom: parent.bottom
             anchors.margins: Theme.spacingL
 
-            DankTextField {
+            DTextField {
                 id: searchField
 
                 anchors.left: parent.left
@@ -806,7 +807,7 @@ DankModal {
                 }
             }
 
-            DankButton {
+            DButton {
                 id: refreshButton
 
                 anchors.right: parent.right
@@ -858,7 +859,7 @@ DankModal {
                     anchors.verticalCenter: parent.verticalCenter
                 }
 
-                DankDropdown {
+                DDropdown {
                     width: 130
                     options: root.intervalOptions()
                     currentValue: root.intervalLabel()
@@ -879,7 +880,7 @@ DankModal {
                     anchors.verticalCenter: parent.verticalCenter
                 }
 
-                DankToggle {
+                DToggle {
                     id: playlistShuffleToggle
 
                     anchors.verticalCenter: parent.verticalCenter
@@ -1076,14 +1077,14 @@ DankModal {
                     anchors.bottom: parent.bottom
                     spacing: Theme.spacingS
 
-                    DankButton {
+                    DButton {
                         text: root.selectedPlaylistName ? "Delete " + root.selectedPlaylistName : "Delete Playlist"
                         visible: root.viewMode === "playlist" && root.showPlaylists
                         enabled: root.selectedPlaylistName !== "Default" && root.playlistNames().length > 1
                         onClicked: root.playlistDeleted(root.selectedPlaylistName)
                     }
 
-                    DankButton {
+                    DButton {
                         text: root.viewMode === "span" ? "Use Span Group" : "Use Playlist"
                         visible: root.viewMode === "playlist" || root.viewMode === "span"
                         enabled: root.playlistSceneIds.length > 0
@@ -1096,7 +1097,7 @@ DankModal {
                         }
                     }
 
-                    DankDropdown {
+                    DDropdown {
                         width: 170
                         visible: root.viewMode === "library" && root.addTargetOptions().length > 0
                         options: root.addTargetOptions()
@@ -1120,7 +1121,7 @@ DankModal {
                         }
                     }
 
-                    DankButton {
+                    DButton {
                         text: root.viewMode === "library" ? "Add" : "Remove"
                         visible: root.viewMode === "library" ? root.addTargetOptions().length > 0 : true
                         enabled: {
@@ -1143,7 +1144,7 @@ DankModal {
                         }
                     }
 
-                    DankButton {
+                    DButton {
                         text: "Apply to All"
                         visible: root.showApplyToAll
                         enabled: root.selectedSceneId !== ""
@@ -1153,7 +1154,7 @@ DankModal {
                         }
                     }
 
-                    DankButton {
+                    DButton {
                         text: root.applyLabel
                         enabled: root.selectedSceneId !== ""
                         onClicked: root.applySelected()
@@ -1180,7 +1181,7 @@ DankModal {
         opacity: dimmed ? 0.45 : 1.0
         color: active ? Theme.primaryContainer : (navMouse.containsMouse ? Theme.surfaceContainerHighest : "transparent")
 
-        DankIcon {
+        DIcon {
             id: navIcon
 
             name: nav.iconName
