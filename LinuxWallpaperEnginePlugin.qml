@@ -1,8 +1,11 @@
 import QtCore
 import QtQuick
+import QtQuick.Window
 import Quickshell
+import Quickshell.Hyprland
 import Quickshell.Io
 import Quickshell.Services.UPower
+import Quickshell.Wayland
 import qs.Common
 import qs.Services
 import qs.Modules.Plugins
@@ -32,6 +35,8 @@ PluginComponent {
     property bool prevGenerateStaticWallpaper: false
     property bool pauseOnPowerSaver: pluginData.pauseOnPowerSaver || false
     property bool pauseOnBattery: pluginData.pauseOnBattery || false
+    property bool pauseOnOccupiedWorkspace: pluginData.pauseOnOccupiedWorkspace || false
+    readonly property bool unloadOnTiledPause: pauseOnOccupiedWorkspace && CompositorService.isHyprland && (pluginData.unloadOnTiledPause || false)
     property string assetsDir: pluginData.assetsDir || ""
     property string backgroundsDir: pluginData.backgroundsDir || ""
 
@@ -44,9 +49,9 @@ PluginComponent {
     property var rotationTimers: ({})
     property var processStartTimes: ({})
     property var crashCounts: ({})
+    property var pausedBackdrops: ({})
     property bool ready: false
     property bool haveMagick: false
-    property bool paused: false
     property bool pickerOpen: false
 
     readonly property var steamPaths: Utils.steamWorkshopCandidates(StandardPaths.writableLocation(StandardPaths.HomeLocation).toString())
@@ -59,15 +64,30 @@ PluginComponent {
         return false
     }
 
-    onShouldPauseWallpaperChanged: {
-        if (!ready) return
-        if (shouldPauseWallpaper) {
-            console.info("LinuxWallpaperEngine: Pausing wallpapers (power state change)")
-            pauseOutputs()
-        } else {
-            console.info("LinuxWallpaperEngine: Resuming wallpapers (power state change)")
-            resumeOutputs()
+    readonly property var monitorWindowStates: {
+        const states = {}
+        if (CompositorService.isHyprland) {
+            const isTiled = window => window.lastIpcObject?.floating === false
+            const isFullscreen = window => (window.lastIpcObject?.fullscreen & 2) !== 0
+            const isActiveFullscreen = window => window.activated && isFullscreen(window)
+            for (const monitor of Hyprland.monitors.values) {
+                const specialName = CompositorService.hyprlandVisibleSpecialWorkspaceOnScreen?.(monitor.name)
+                const special = specialName ? Hyprland.workspaces.values.find(workspace => workspace.name === specialName) : null
+                const normalWindows = monitor.activeWorkspace?.toplevels.values || []
+                const specialWindows = special?.toplevels.values || []
+                states[monitor.name] = {
+                    tiled: pauseOnOccupiedWorkspace && (normalWindows.some(isTiled) || specialWindows.some(isTiled)),
+                    fullscreen: normalWindows.some(isFullscreen) || specialWindows.some(isFullscreen),
+                    activeFullscreen: normalWindows.some(isActiveFullscreen) || specialWindows.some(isActiveFullscreen)
+                }
+            }
         }
+        return states
+    }
+
+    onShouldPauseWallpaperChanged: syncScenesWithData()
+    onMonitorWindowStatesChanged: {
+        if (ready) syncDebounce.restart()
     }
 
     onPluginDataChanged: {
@@ -292,6 +312,24 @@ PluginComponent {
             return { mode: "span", flag: "screen-span", value: output.monitors.slice().sort().join(",") }
         }
         return { mode: "root", flag: "screen-root", value: output.monitors[0] }
+    }
+
+    function outputShouldPause(output) {
+        if (shouldPauseWallpaper) return true
+
+        if (outputHasTiledWindows(output)) return !unloadOnTiledPause
+
+        const settings = outputSettings[output.owner] || {}
+        return !settings.noFullscreenPause && output.monitors.every(monitor => monitorWindowStates[monitor]?.fullscreen)
+            && (!settings.fullscreenPauseOnlyActive || output.monitors.some(monitor => monitorWindowStates[monitor]?.activeFullscreen))
+    }
+
+    function outputHasTiledWindows(output) {
+        return output.monitors.every(monitor => monitorWindowStates[monitor]?.tiled)
+    }
+
+    function outputShouldUnload(output) {
+        return unloadOnTiledPause && outputHasTiledWindows(output)
     }
 
     function hasActivePlaylist(owner) {
@@ -572,12 +610,30 @@ PluginComponent {
         for (const key in pendingKillers) {
             if (!outputKeys[key]) delete pendingKillers[key]
         }
+        for (const key in pausedBackdrops) {
+            if (!outputKeys[key]) removePausedBackdrop(key)
+        }
 
         const audioSeen = {}
 
         for (const o of outputs) {
+            const oldProc = processes[o.key]
+            const shouldUnload = outputShouldUnload(o)
+            const shouldPause = outputShouldPause(o)
             const sceneId = ownerCurrentScene(o.owner)
-            if (!sceneId) continue
+            const newSig = screenArgsForOutput(o)
+            const oldSig = launchSignatures[o.key] || null
+            const screenArgsChanged = !Utils.deepEqual(oldSig || {}, newSig)
+            let backdrop = pausedBackdrops[o.key]
+            if (backdrop && (!sceneId || backdrop.screenValue !== newSig.value ||
+                    (!shouldUnload && (!backdrop.presented || oldProc?.captureDelayElapsed)))) {
+                removePausedBackdrop(o.key)
+                backdrop = null
+            }
+            if (!sceneId) {
+                if (oldProc) oldProc.suspended = shouldPause
+                continue
+            }
 
             const settings = getOutputSettings(o.owner, sceneId)
             const wantsAudio = settings.silent === false
@@ -587,39 +643,50 @@ PluginComponent {
                 else audioSeen[sceneId] = true
             }
 
-            const oldProc = processes[o.key]
-            const oldSceneId = oldProc ? oldProc.sceneId : ""
-            const oldSettings = (oldProc && oldProc.sceneId === oldSceneId) ? oldProc.settings : null
-            const sceneChanged = sceneId !== oldSceneId
-            const settingsChanged = !Utils.deepEqual(settings || {}, oldSettings || {})
+            if (shouldUnload && backdrop?.presented) {
+                if (oldProc) stopOutput(o.key)
+                continue
+            }
+            if (shouldUnload && !screenArgsChanged && oldProc?.capturePauseFrame && oldProc.captureDelayElapsed) {
+                if (!backdrop) showPausedBackdrop(o, oldProc)
+                oldProc.suspended = shouldPause
+                continue
+            }
+
+            if (shouldPause) {
+                if (oldProc) oldProc.suspended = true
+                continue
+            }
+
+            const sceneChanged = sceneId !== oldProc?.sceneId
+            const settingsChanged = !Utils.deepEqual(settings, oldProc?.settings || {})
             const forceNoAudioChanged = oldProc ? (!!oldProc.forceNoAudio !== !!forceNoAudio) : false
-            // screen args changed (span monitor set changed, or span<->single degrade on hotplug): same output key, so re-launch or the wrong-mode process keeps running
-            const oldSig = launchSignatures[o.key] || null
-            const newSig = screenArgsForOutput(o)
-            const screenArgsChanged = !Utils.deepEqual(oldSig || {}, newSig)
-            const processNotRunning = !oldProc
+            const pauseSettingsChanged = oldProc && (oldProc.capturePauseFrame !== unloadOnTiledPause
+                || oldProc.forceNoFullscreenPause !== CompositorService.isHyprland)
             const isPending = pendingLaunches[o.key]
 
-            if ((sceneChanged || settingsChanged || processNotRunning || forceNoAudioChanged || screenArgsChanged) && !isPending && !shouldPauseWallpaper) {
+            if ((sceneChanged || settingsChanged || forceNoAudioChanged || screenArgsChanged || pauseSettingsChanged) && !isPending) {
                 launchOutput(o, sceneId, forceNoAudio)
+            } else if (oldProc) {
+                oldProc.suspended = false
             }
         }
 
-        restartPlaylistTimers()
+        restartPlaylistTimers(outputs)
     }
 
     function startOutput(key, output, sceneId, forceNoAudio) {
-        if (!root.ready || root.shouldPauseWallpaper) {
+        if (!root.ready || outputShouldPause(output) || (outputShouldUnload(output) && pausedBackdrops[key]?.presented)) {
             delete pendingLaunches[key]
             return
         }
 
         const newSig = screenArgsForOutput(output)
-        const useScreenshot = root.generateStaticWallpaper
         const settings = getOutputSettings(output.owner, sceneId)
 
-        var screenshotPath = ""
-        if (useScreenshot) {
+        let screenshotPath = ""
+        let temporaryScreenshotDir = ""
+        if (root.generateStaticWallpaper) {
             const outDir = root.screenshotDir()
             Quickshell.execDetached(["mkdir", "-p", outDir])
             if (output.kind === "span") {
@@ -627,6 +694,9 @@ PluginComponent {
             } else {
                 screenshotPath = outDir + "/" + output.monitors[0] + "-" + sceneId + ".jpg"
             }
+        } else if (unloadOnTiledPause) {
+            temporaryScreenshotDir = Paths.strip(StandardPaths.writableLocation(StandardPaths.RuntimeLocation)) + "/dms-wallpaperengine"
+            screenshotPath = temporaryScreenshotDir + "/" + encodeURIComponent(output.monitors[0]) + ".jpg"
         }
 
         const weProc = weProcessComponent.createObject(root, {
@@ -636,7 +706,11 @@ PluginComponent {
             wallpaperMonitors: output.monitors,
             sceneId: sceneId,
             screenshotPath: screenshotPath,
-            useScreenshot: useScreenshot,
+            generateStaticWallpaper: root.generateStaticWallpaper,
+            capturePauseFrame: unloadOnTiledPause,
+            forceNoFullscreenPause: CompositorService.isHyprland,
+            temporaryScreenshotDir: temporaryScreenshotDir,
+            replacesBackdrop: !!pausedBackdrops[key],
             settings: settings,
             forceNoAudio: forceNoAudio,
             assetsDir: root.assetsDir,
@@ -649,25 +723,41 @@ PluginComponent {
         processStartTimes[key] = Date.now()
         delete pendingLaunches[key]
 
-        if (useScreenshot) {
+        if (root.generateStaticWallpaper) {
             const captureWaitMs = root.screenshotCaptureWaitMs(settings)
             if (output.kind === "span") {
-                const crop = spanCropTimer.createObject(root, {
+                spanCropTimer.createObject(weProc, {
                     spanPath: screenshotPath,
                     monitors: output.monitors.slice(),
                     sceneId: sceneId,
-                    delayMs: captureWaitMs
+                    delayMs: captureWaitMs,
+                    capturePaused: Qt.binding(() => weProc.suspended)
                 })
-                crop.running = true
             } else {
-                const setWallpaper = setWallpaperTimer.createObject(root, {
+                setWallpaperTimer.createObject(weProc, {
                     wallpaperMonitors: output.monitors,
                     screenshotPath: screenshotPath,
-                    delayMs: captureWaitMs
+                    delayMs: captureWaitMs,
+                    capturePaused: Qt.binding(() => weProc.suspended)
                 })
-                setWallpaper.running = true
             }
         }
+    }
+
+    function showPausedBackdrop(output, proc) {
+        const tiles = output.kind === "span"
+            ? spanCropRects(output.monitors, proc.sceneId).map(r => ({ monitor: r.monitor, clip: Qt.rect(r.x, 0, r.w, r.h) }))
+            : [{ monitor: output.monitors[0], clip: Qt.rect(0, 0, 0, 0) }]
+        pausedBackdrops[output.key] = pausedBackdropComponent.createObject(root, {
+            screenValue: proc.screenValue,
+            screenshotPath: proc.screenshotPath,
+            tiles: tiles
+        })
+    }
+
+    function removePausedBackdrop(key) {
+        pausedBackdrops[key].destroy()
+        delete pausedBackdrops[key]
     }
 
     function screenshotDir() {
@@ -722,12 +812,11 @@ PluginComponent {
             if (r.w <= 0 || r.h <= 0) continue
             Quickshell.execDetached(["magick", spanPath,
                 "-crop", r.w + "x" + r.h + "+" + r.x + "+0", "+repage", r.path])
-            const setWallpaper = setWallpaperTimer.createObject(root, {
+            setWallpaperTimer.createObject(root, {
                 wallpaperMonitors: [r.monitor],
                 screenshotPath: r.path,
                 delayMs: 1500
             })
-            setWallpaper.running = true
         }
     }
 
@@ -785,39 +874,8 @@ PluginComponent {
         delete crashCounts[key]
     }
 
-    function pauseOutputs() {
-        paused = true
-        for (const key in rotationTimers) {
-            rotationTimers[key].running = false
-        }
-        for (const key in processes) {
-            const proc = processes[key]
-            if (proc) {
-                const pid = proc.processId
-                if (pid !== undefined && pid > 0) {
-                    Quickshell.execDetached(["kill", "-STOP", String(pid)])
-                }
-            }
-        }
-    }
-
-    function resumeOutputs() {
-        paused = false
-        const frozenKeys = []
-        for (const key in processes) frozenKeys.push(key)
-        syncScenesWithData()
-        for (const key of frozenKeys) {
-            const proc = processes[key]
-            if (proc) {
-                const pid = proc.processId
-                if (pid !== undefined && pid > 0) {
-                    Quickshell.execDetached(["kill", "-CONT", String(pid)])
-                }
-            }
-        }
-    }
-
     function stopAllOutputs() {
+        for (const key in pausedBackdrops) removePausedBackdrop(key)
         for (const key in processes) {
             if (processes[key]) {
                 processes[key].running = false
@@ -841,13 +899,11 @@ PluginComponent {
 
     // One timer per rotating owner, so per-playlist intervals are honored
     // independently. An interval of 0 means manual: no timer, IPC-only swap.
-    function restartPlaylistTimers() {
+    function restartPlaylistTimers(outputs) {
         const wanted = {}
-        if (ready && !shouldPauseWallpaper) {
-            const owners = collectActiveOwners()
-            for (const o of owners) {
-                if (hasActivePlaylist(o)) wanted[o] = true
-            }
+        for (const output of outputs) {
+            if (!outputShouldPause(output) && !outputShouldUnload(output) && hasActivePlaylist(output.owner))
+                wanted[output.owner] = true
         }
 
         for (const key in rotationTimers) {
@@ -975,6 +1031,98 @@ PluginComponent {
     }
 
     Component {
+        id: pausedBackdropComponent
+
+        Scope {
+            id: backdrop
+
+            required property string screenValue
+            required property string screenshotPath
+            required property var tiles
+
+            readonly property url screenshotUrl: "file://" + screenshotPath.split("/").map(part => encodeURIComponent(part)).join("/")
+            readonly property bool presented: tiles.length > 0 && backdropWindows.instances.length === tiles.length
+                && Array.from(backdropWindows.instances).every(window => window.presented)
+
+            onPresentedChanged: {
+                if (presented && root.ready) syncDebounce.restart()
+            }
+
+            FileView {
+                path: backdrop.screenshotPath
+                preload: false
+                watchChanges: !backdrop.presented
+                onFileChanged: reloadBackdropImage.restart()
+            }
+
+            Timer {
+                id: reloadBackdropImage
+                interval: 100
+                onTriggered: {
+                    for (const window of backdropWindows.instances) window.reloadImage()
+                }
+            }
+
+            Variants {
+                id: backdropWindows
+                model: backdrop.tiles
+
+                PanelWindow {
+                    id: panel
+
+                    required property var modelData
+                    property bool presented: false
+                    readonly property var targetScreen: Quickshell.screens.find(s => s.name === modelData.monitor) ?? null
+
+                    screen: targetScreen
+                    visible: false
+                    color: "transparent"
+                    mask: emptyRegion
+                    onTargetScreenChanged: Qt.callLater(updateVisibility)
+
+                    WlrLayershell.layer: WlrLayer.Background
+                    WlrLayershell.namespace: "dms-wallpaperengine-still"
+                    WlrLayershell.exclusionMode: ExclusionMode.Ignore
+
+                    anchors.top: true
+                    anchors.bottom: true
+                    anchors.left: true
+                    anchors.right: true
+
+                    function updateVisibility() {
+                        visible = targetScreen !== null && backdropImage.status === Image.Ready
+                    }
+
+                    function reloadImage() {
+                        if (backdropImage.status === Image.Ready) return
+                        backdropImage.source = ""
+                        backdropImage.source = backdrop.screenshotUrl
+                    }
+
+                    Region { id: emptyRegion }
+
+                    Image {
+                        id: backdropImage
+                        anchors.fill: parent
+                        asynchronous: true
+                        cache: false
+                        source: backdrop.screenshotUrl
+                        sourceClipRect: panel.modelData.clip
+                        onStatusChanged: Qt.callLater(panel.updateVisibility)
+                    }
+
+                    Connections {
+                        target: backdropImage.Window.window
+                        function onFrameSwapped() {
+                            if (backdropImage.status === Image.Ready) panel.presented = true
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    Component {
         id: weProcessComponent
 
         Process {
@@ -986,23 +1134,55 @@ PluginComponent {
             property var wallpaperMonitors: []
             property string sceneId: ""
             property string screenshotPath: ""
-            property bool useScreenshot: false
+            property bool generateStaticWallpaper: false
+            property bool suspended: false
+            property bool capturePauseFrame: false
+            property bool forceNoFullscreenPause: false
+            property string temporaryScreenshotDir: ""
+            property bool replacesBackdrop: false
+            property bool captureDelayElapsed: false
             property var settings: ({})
             property bool forceNoAudio: false
             property string assetsDir: ""
             property string backgroundsDir: ""
 
-            command: CommandBuilder.buildCommandArgs({
-                screenMode: screenMode,
-                screenValue: screenValue,
-                sceneId: sceneId,
-                useScreenshot: useScreenshot,
-                screenshotPath: screenshotPath,
-                settings: settings,
-                forceNoAudio: forceNoAudio,
-                assetsDir: assetsDir,
-                backgroundsDir: backgroundsDir
-            })
+            command: {
+                const args = CommandBuilder.buildCommandArgs({
+                    screenMode: screenMode,
+                    screenValue: screenValue,
+                    sceneId: sceneId,
+                    useScreenshot: generateStaticWallpaper || capturePauseFrame,
+                    screenshotPath: screenshotPath,
+                    settings: forceNoFullscreenPause
+                        ? Object.assign({}, settings, { noFullscreenPause: true, fullscreenPauseOnlyActive: false })
+                        : settings,
+                    forceNoAudio: forceNoAudio,
+                    assetsDir: assetsDir,
+                    backgroundsDir: backgroundsDir
+                })
+                if (!temporaryScreenshotDir) return args
+                // Clear the reused slot before rendering so it cannot show an older scene.
+                return ["sh", "-c", 'mkdir -p -- "$1" && rm -f -- "$2" || exit 1; shift 2; exec "$@"',
+                    "sh", temporaryScreenshotDir, screenshotPath].concat(args)
+            }
+
+            property Timer captureTimer: Timer {
+                running: (weProc.capturePauseFrame || weProc.replacesBackdrop) && weProc.processId > 0
+                    && !weProc.suspended && !weProc.captureDelayElapsed
+                interval: root.screenshotCaptureWaitMs(weProc.settings)
+                onTriggered: {
+                    weProc.captureDelayElapsed = true
+                    syncDebounce.restart()
+                }
+            }
+
+            // Linux SIGSTOP and SIGCONT. Quickshell may still be starting the child.
+            onSuspendedChanged: {
+                if (processId > 0) weProc.signal(suspended ? 19 : 18)
+            }
+            onStarted: {
+                if (suspended) weProc.signal(19)
+            }
 
             onExited: (code) => {
                 if (code !== 0) {
@@ -1025,7 +1205,7 @@ PluginComponent {
                     }
                     if (root.crashCounts[outputKey] >= 3) {
                         console.warn("LinuxWallpaperEngine: scene", sceneId, "on", screenValue, "crashed 3 times in a row; not restarting")
-                    } else if (root.ready && !root.shouldPauseWallpaper && !useScreenshot) {
+                    } else if (root.ready && !root.shouldPauseWallpaper && !generateStaticWallpaper) {
                         processRestartTimer.restart()
                     }
                     destroy()
@@ -1085,8 +1265,9 @@ PluginComponent {
             property var monitors: []
             property string sceneId: ""
             property int delayMs: 1500
+            property bool capturePaused: false
 
-            running: false
+            running: !capturePaused
             repeat: false
             interval: delayMs
 
@@ -1105,8 +1286,9 @@ PluginComponent {
             property var wallpaperMonitors: []
             property string screenshotPath: ""
             property int delayMs: 1500
+            property bool capturePaused: false
 
-            running: false
+            running: !capturePaused
             repeat: false
             interval: delayMs
 
@@ -1118,6 +1300,7 @@ PluginComponent {
                     console.info("LinuxWallpaperEngine: Set wp on", m, "to", screenshotPath)
                     SessionData.setMonitorWallpaper(m, screenshotPath)
                 }
+                destroy()
             }
         }
     }

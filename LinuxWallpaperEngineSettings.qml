@@ -705,6 +705,83 @@ PluginSettings {
         }
     }
 
+    Column {
+        width: parent.width
+        spacing: 2
+        visible: CompositorService.isHyprland
+
+        Row {
+            width: parent.width
+            spacing: Theme.spacingM
+            StyledText {
+                text: "Pause on Tiled Windows"
+                font.pixelSize: Theme.fontSizeSmall
+                width: 180
+                anchors.verticalCenter: parent.verticalCenter
+            }
+            DToggle {
+                id: pauseOnOccupiedWorkspaceToggle
+                anchors.verticalCenter: parent.verticalCenter
+
+                Binding {
+                    target: pauseOnOccupiedWorkspaceToggle
+                    property: "checked"
+                    value: loadValue("pauseOnOccupiedWorkspace", false)
+                }
+
+                onToggled: {
+                    saveValue("pauseOnOccupiedWorkspace", checked)
+                }
+            }
+        }
+        StyledText {
+            text: "Pause on monitors with a tiled window on the active workspace. Span pauses when every monitor in the group has a tiled window."
+            font.pixelSize: Theme.fontSizeSmall * 0.9
+            opacity: 0.5
+            width: parent.width
+            wrapMode: Text.Wrap
+        }
+
+        Column {
+            x: Theme.spacingM
+            width: parent.width - x
+            spacing: 2
+            visible: pauseOnOccupiedWorkspaceToggle.checked
+
+            Row {
+                width: parent.width
+                spacing: Theme.spacingM
+                StyledText {
+                    text: "Unload While Paused"
+                    font.pixelSize: Theme.fontSizeSmall
+                    width: 180
+                    anchors.verticalCenter: parent.verticalCenter
+                }
+                DToggle {
+                    id: unloadOnTiledPauseToggle
+                    anchors.verticalCenter: parent.verticalCenter
+
+                    Binding {
+                        target: unloadOnTiledPauseToggle
+                        property: "checked"
+                        value: loadValue("unloadOnTiledPause", false)
+                    }
+
+                    onToggled: {
+                        saveValue("unloadOnTiledPause", checked)
+                    }
+                }
+            }
+            StyledText {
+                text: "Show a still frame while paused and free the animation's video memory. The scene restarts when playback resumes."
+                font.pixelSize: Theme.fontSizeSmall * 0.9
+                opacity: 0.5
+                width: parent.width
+                wrapMode: Text.Wrap
+            }
+        }
+    }
+
     Rectangle {
         width: parent.width
         height: 1
